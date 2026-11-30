@@ -8,11 +8,18 @@ error_reporting(E_ALL);
 require_once __DIR__ . '/../core/Autoloader.php';
 
 use Core\Autoloader;
-
-echo __DIR__ . '/..';
+use Core\Router;
+use App\Controllers\ContohController;
 
 Autoloader::register(__DIR__ . '/..');
 
-use App\Models\Model;
+$router = new Router();
+$router->get('/', [ContohController::class, 'index']);
+$router->get('/produk/{id}', [ContohController::class, 'detail']);
+$router->get('/produk/create', [ProdukController::class, 'create']);
 
-$p = new Model();
+
+$router->dispatch(
+    $_SERVER['REQUEST_METHOD'] ?? 'GET',
+    $_SERVER['REQUEST_URI'] ?? '/'
+);
