@@ -6,8 +6,12 @@ namespace Core;
 
 abstract class BaseModel
 {
-    /** @var array<string, array<int|string, array<string, mixed>>> */
-    protected static array $memoryStore = [];
+    protected string $storageDir;
+
+    public function __construct(?string $storageDir = null)
+    {
+        $this->storageDir = $storageDir ?? dirname(__DIR__) . '/storage';
+    }
 
     abstract public function tableName(): string;
 
@@ -19,12 +23,31 @@ abstract class BaseModel
      */
     abstract public function validate(array $data): array;
 
+    protected function storagePath(): string
+    {
+        return rtrim($this->storageDir, DIRECTORY_SEPARATOR)
+            . DIRECTORY_SEPARATOR
+            . $this->tableName()
+            . '.json';
+    }
+
     /**
      * @return array<int|string, array<string, mixed>>
      */
     public function all(): array
     {
-        return static::$memoryStore[$this->tableName()] ?? [];
+        $path = $this->storagePath();
+        if (!is_file($path)) {
+            return [];
+        }
+
+        $content = file_get_contents($path);
+        if ($content === false || trim($content) === '') {
+            return [];
+        }
+
+        $decoded = json_decode($content, true);
+        return is_array($decoded) ? $decoded : [];
     }
 
     /**
@@ -41,6 +64,32 @@ abstract class BaseModel
      */
     protected function saveRecord(string|int $id, array $record): void
     {
-        static::$memoryStore[$this->tableName()][$id] = $record;
+        $rows = $this->all();
+        $rows[$id] = $record;
+        $this->saveAll($rows);
+    }
+
+    protected function deleteRecord(string|int $id): void
+    {
+        $rows = $this->all();
+        unset($rows[$id]);
+        $this->saveAll($rows);
+    }
+
+    /**
+     * @param array<int|string, array<string, mixed>> $rows
+     */
+    protected function saveAll(array $rows): void
+    {
+        $dir = dirname($this->storagePath());
+        if (!is_dir($dir)) {
+            mkdir($dir, 0775, true);
+        }
+
+        file_put_contents(
+            $this->storagePath(),
+            json_encode($rows, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . PHP_EOL,
+            LOCK_EX
+        );
     }
 }
