@@ -3,10 +3,10 @@
 declare(strict_types=1);
 
 namespace App\Controllers;
-use Core\View;
 
+use Core\BaseController;
 
-class ContohController
+class ContohController extends BaseController
 {
     public function index(): void
     {
@@ -15,7 +15,7 @@ class ContohController
 
     public function detail(string $id): void
     {
-        echo View::render('produk/detail', [
+        $this->view('produk/detail', [
             'title' => 'Detail Produk #' . $id,
             'id'    => $id,
         ]);
