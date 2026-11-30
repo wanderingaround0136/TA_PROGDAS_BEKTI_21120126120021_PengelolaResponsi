@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 namespace App\Controllers;
+use Core\View;
+
 
 class ContohController
 {
@@ -13,11 +15,9 @@ class ContohController
 
     public function detail(string $id): void
     {
-        echo 'Detail produk ID: ' . htmlspecialchars($id, ENT_QUOTES, 'UTF-8');
-    }
-
-    public function create(string $id): void
-    {
-        echo 'Create produk';
+        echo View::render('produk/detail', [
+            'title' => 'Detail Produk #' . $id,
+            'id'    => $id,
+        ]);
     }
 }
