@@ -6,6 +6,9 @@ namespace Core\Structures;
 
 use Core\Contracts\LinearCollectionInterface;
 
+/**
+ * Priority Queue berdasarkan tanggal terdekat, lalu FIFO untuk tanggal yang sama.
+ */
 class ResponsiQueue implements LinearCollectionInterface
 {
     /** @var array<int, mixed> */
@@ -17,11 +20,13 @@ class ResponsiQueue implements LinearCollectionInterface
     public function __construct(array $items = [])
     {
         $this->items = array_values($items);
+        $this->sortByPriority();
     }
 
     public function put(mixed $item): void
     {
         $this->items[] = $item;
+        $this->sortByPriority();
     }
 
     public function take(): mixed
@@ -54,5 +59,28 @@ class ResponsiQueue implements LinearCollectionInterface
     public function toArray(): array
     {
         return $this->items;
+    }
+
+    private function sortByPriority(): void
+    {
+        $hasSchedule = false;
+        foreach ($this->items as $item) {
+            if (is_array($item) && isset($item['tanggal'])) {
+                $hasSchedule = true;
+                break;
+            }
+        }
+
+        if (!$hasSchedule) {
+            return;
+        }
+
+        // PHP 8+ usort bersifat stabil: tanggal sama tetap mempertahankan urutan masuk (FIFO)
+        usort($this->items, static function (mixed $a, mixed $b): int {
+            $tglA = is_array($a) ? (string) ($a['tanggal'] ?? '9999-12-31') : '9999-12-31';
+            $tglB = is_array($b) ? (string) ($b['tanggal'] ?? '9999-12-31') : '9999-12-31';
+
+            return strcmp($tglA, $tglB);
+        });
     }
 }

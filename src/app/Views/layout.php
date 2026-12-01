@@ -6,23 +6,14 @@ $esc = static fn (mixed $v): string => htmlspecialchars((string) $v, ENT_QUOTES,
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title><?= $esc($title ?? 'Sistem Antrean Responsi') ?></title>
+    <title><?= $esc($title ?? 'Antrean Responsi Praktikum') ?></title>
     <link rel="stylesheet" href="/assets/css/style.css">
-    <script src="/assets/js/app.js" defer></script>
 </head>
 <body>
     <header class="topbar">
         <div class="container topbar-inner">
             <a class="brand" href="/">Antrean Responsi Praktikum</a>
-            <nav class="nav">
-                <a href="/">Papan Antrean</a>
-                <a href="/ajukan">Ajukan Jadwal</a>
-                <?php if (!empty($isAsprak)): ?>
-                    <a class="nav-cta" href="/asprak">Dashboard Asprak</a>
-                <?php else: ?>
-                    <a class="nav-cta" href="/asprak/login">Login Asprak</a>
-                <?php endif; ?>
-            </nav>
+            <span class="badge">Dashboard Asprak &middot; Session</span>
         </div>
     </header>
 
