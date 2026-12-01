@@ -30,14 +30,17 @@ class AntreanController extends BaseController
 
         $res = $this->antreanModel->tambah(
             (string) $this->postInput('nama', ''),
-            (string) $this->postInput('tanggal', '')
+            (string) $this->postInput('tanggal', ''),
+            (string) $this->postInput('waktu_mulai', ''),
+            (string) $this->postInput('waktu_selesai', '')
         );
         if (!$res['ok']) {
             $this->flash('error', (string) $res['error']);
         } else {
             $nama = (string) ($res['item']['nama'] ?? '');
             $tgl = (string) ($res['item']['tanggal'] ?? '');
-            $this->flash('success', "{$nama} ({$tgl}) ditambahkan ke Priority Queue.");
+            $waktu = (string) ($res['item']['waktu'] ?? '');
+            $this->flash('success', "{$nama} ({$tgl} · {$waktu}) ditambahkan ke Priority Queue.");
         }
 
         $this->redirect('/');

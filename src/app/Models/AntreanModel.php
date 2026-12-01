@@ -24,6 +24,8 @@ class AntreanModel extends BaseModel
         $errors = [];
         $nama = trim((string) ($data['nama'] ?? ''));
         $tanggal = trim((string) ($data['tanggal'] ?? ''));
+        $mulai = trim((string) ($data['waktu_mulai'] ?? ''));
+        $selesai = trim((string) ($data['waktu_selesai'] ?? ''));
 
         if (!in_array($nama, $this->daftarKelompok(), true)) {
             $errors['nama'] = 'Pilih nama kelompok yang valid dari daftar.';
@@ -32,6 +34,12 @@ class AntreanModel extends BaseModel
         $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $tanggal);
         if ($dt === false || $dt->format('Y-m-d') !== $tanggal) {
             $errors['tanggal'] = 'Tanggal responsi wajib diisi dengan format YYYY-MM-DD.';
+        }
+
+        if (!$this->isValidTime($mulai) || !$this->isValidTime($selesai)) {
+            $errors['waktu'] = 'Jam mulai dan selesai wajib memakai format HH:MM (contoh 08:00).';
+        } elseif ($selesai <= $mulai) {
+            $errors['waktu'] = 'Jam selesai harus lebih besar dari jam mulai.';
         }
 
         return $errors;
@@ -80,16 +88,23 @@ class AntreanModel extends BaseModel
     }
 
     /**
-     * Menambahkan kelompok ke ResponsiQueue (Priority Queue berdasarkan tanggal, lalu FIFO).
+     * Menambahkan kelompok ke ResponsiQueue (Priority Queue: tanggal & jam terdekat).
      *
      * @return array{ok: bool, error: ?string, item: ?array<string, mixed>}
      */
-    public function tambah(string $nama, string $tanggal): array
+    public function tambah(string $nama, string $tanggal, string $waktuMulai, string $waktuSelesai): array
     {
         $nama = trim($nama);
         $tanggal = trim($tanggal);
+        $waktuMulai = trim($waktuMulai);
+        $waktuSelesai = trim($waktuSelesai);
 
-        $errors = $this->validate(['nama' => $nama, 'tanggal' => $tanggal]);
+        $errors = $this->validate([
+            'nama' => $nama,
+            'tanggal' => $tanggal,
+            'waktu_mulai' => $waktuMulai,
+            'waktu_selesai' => $waktuSelesai,
+        ]);
         if ($errors !== []) {
             return ['ok' => false, 'error' => (string) reset($errors), 'item' => null];
         }
@@ -105,9 +120,21 @@ class AntreanModel extends BaseModel
             ];
         }
 
+        $bentrok = $this->cariBentrokSlot($raw, $tanggal, $waktuMulai, $waktuSelesai);
+        if ($bentrok !== null) {
+            return [
+                'ok' => false,
+                'error' => "Rentang {$tanggal} ({$waktuMulai} - {$waktuSelesai}) bentrok dengan {$bentrok}.",
+                'item' => null,
+            ];
+        }
+
         $item = [
             'nama' => $nama,
             'tanggal' => $tanggal,
+            'waktu' => "{$waktuMulai} - {$waktuSelesai}",
+            'waktu_mulai' => $waktuMulai,
+            'waktu_selesai' => $waktuSelesai,
             'ditambahkan_pada' => date('H:i:s'),
         ];
 
@@ -232,6 +259,16 @@ class AntreanModel extends BaseModel
         $this->deleteRecord(self::STATE_KEY);
     }
 
+    private function isValidTime(string $time): bool
+    {
+        if (preg_match('/^\d{2}:\d{2}$/', $time) !== 1) {
+            return false;
+        }
+
+        $dt = DateTimeImmutable::createFromFormat('!H:i', $time);
+        return $dt !== false && $dt->format('H:i') === $time;
+    }
+
     /**
      * @param array<string, mixed> $raw
      * @return array<string, string>
@@ -263,6 +300,33 @@ class AntreanModel extends BaseModel
         }
 
         return $map;
+    }
+
+    /**
+     * Cek irisan interval waktu [mulai, selesai) pada tanggal yang sama.
+     *
+     * @param array<string, mixed> $raw
+     */
+    private function cariBentrokSlot(array $raw, string $tanggal, string $mulai, string $selesai): ?string
+    {
+        $aktif = $raw['queue'];
+        if (is_array($raw['current'])) {
+            $aktif[] = $raw['current'];
+        }
+
+        foreach ($aktif as $item) {
+            if (!is_array($item) || ($item['tanggal'] ?? '') !== $tanggal) {
+                continue;
+            }
+
+            $itemMulai = (string) ($item['waktu_mulai'] ?? '');
+            $itemSelesai = (string) ($item['waktu_selesai'] ?? '');
+            if ($itemMulai !== '' && $itemSelesai !== '' && $mulai < $itemSelesai && $itemMulai < $selesai) {
+                return "{$item['nama']} ({$item['waktu']})";
+            }
+        }
+
+        return null;
     }
 
     /**

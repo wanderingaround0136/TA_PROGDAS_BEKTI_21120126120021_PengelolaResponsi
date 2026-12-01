@@ -7,7 +7,7 @@ namespace Core\Structures;
 use Core\Contracts\LinearCollectionInterface;
 
 /**
- * Priority Queue berdasarkan tanggal terdekat, lalu FIFO untuk tanggal yang sama.
+ * Priority Queue berdasarkan tanggal & blok waktu terdekat, lalu FIFO jika sama.
  */
 class ResponsiQueue implements LinearCollectionInterface
 {
@@ -75,12 +75,20 @@ class ResponsiQueue implements LinearCollectionInterface
             return;
         }
 
-        // PHP 8+ usort bersifat stabil: tanggal sama tetap mempertahankan urutan masuk (FIFO)
+        // PHP 8+ usort bersifat stabil: tanggal & waktu sama tetap mempertahankan urutan masuk (FIFO)
         usort($this->items, static function (mixed $a, mixed $b): int {
             $tglA = is_array($a) ? (string) ($a['tanggal'] ?? '9999-12-31') : '9999-12-31';
             $tglB = is_array($b) ? (string) ($b['tanggal'] ?? '9999-12-31') : '9999-12-31';
 
-            return strcmp($tglA, $tglB);
+            $cmpTgl = strcmp($tglA, $tglB);
+            if ($cmpTgl !== 0) {
+                return $cmpTgl;
+            }
+
+            $waktuA = is_array($a) ? (string) ($a['waktu'] ?? '99:99') : '99:99';
+            $waktuB = is_array($b) ? (string) ($b['waktu'] ?? '99:99') : '99:99';
+
+            return strcmp($waktuA, $waktuB);
         });
     }
 }
