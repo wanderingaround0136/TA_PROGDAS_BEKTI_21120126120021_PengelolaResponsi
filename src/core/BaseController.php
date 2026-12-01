@@ -13,7 +13,6 @@ abstract class BaseController
     {
         $shared = [
             'csrfToken' => $this->csrfToken(),
-            'isAsprak' => $this->isAsprak(),
             'flash' => $this->consumeFlash(),
         ];
 
@@ -87,20 +86,5 @@ abstract class BaseController
             $this->flash('error', 'Token keamanan tidak valid. Silakan coba lagi.');
             $this->redirect($redirectTo);
         }
-    }
-
-    protected function isAsprak(): bool
-    {
-        return ($_SESSION['asprak_auth'] ?? false) === true;
-    }
-
-    protected function requireAsprak(): void
-    {
-        if ($this->isAsprak()) {
-            return;
-        }
-
-        $this->flash('error', 'Silakan login sebagai Asprak terlebih dahulu.');
-        $this->redirect('/asprak/login');
     }
 }

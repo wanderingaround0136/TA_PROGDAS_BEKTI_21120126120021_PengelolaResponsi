@@ -7,10 +7,12 @@ namespace App\Models;
 use Core\BaseModel;
 use Core\Structures\ResponsiQueue;
 use Core\Structures\ResponsiStack;
+use DateTimeImmutable;
 
 class AntreanModel extends BaseModel
 {
-    private const STATE_KEY = 'hari_h';
+    public const MAX_KELOMPOK = 20;
+    private const STATE_KEY = 'antrean';
 
     public function tableName(): string
     {
@@ -20,12 +22,39 @@ class AntreanModel extends BaseModel
     public function validate(array $data): array
     {
         $errors = [];
+        $nama = trim((string) ($data['nama'] ?? ''));
+        $tanggal = trim((string) ($data['tanggal'] ?? ''));
+        $mulai = trim((string) ($data['waktu_mulai'] ?? ''));
+        $selesai = trim((string) ($data['waktu_selesai'] ?? ''));
 
-        if (trim((string) ($data['alasan_batal'] ?? '')) === '') {
-            $errors['alasan_batal'] = 'Alasan pembatalan wajib diisi.';
+        if (!in_array($nama, $this->daftarKelompok(), true)) {
+            $errors['nama'] = 'Pilih nama kelompok yang valid dari daftar.';
+        }
+
+        $dt = DateTimeImmutable::createFromFormat('!Y-m-d', $tanggal);
+        if ($dt === false || $dt->format('Y-m-d') !== $tanggal) {
+            $errors['tanggal'] = 'Tanggal responsi wajib diisi dengan format YYYY-MM-DD.';
+        }
+
+        if (!$this->isValidTime($mulai) || !$this->isValidTime($selesai)) {
+            $errors['waktu'] = 'Jam mulai dan selesai wajib memakai format HH:MM (contoh 08:00).';
+        } elseif ($selesai <= $mulai) {
+            $errors['waktu'] = 'Jam selesai harus lebih besar dari jam mulai.';
         }
 
         return $errors;
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    public function daftarKelompok(): array
+    {
+        $list = [];
+        for ($i = 1; $i <= self::MAX_KELOMPOK; $i++) {
+            $list[] = 'Kelompok ' . $i;
+        }
+        return $list;
     }
 
     /**
@@ -38,8 +67,19 @@ class AntreanModel extends BaseModel
         $completed = new ResponsiStack($raw['completed_stack']);
         $cancelled = new ResponsiStack($raw['cancelled_stack']);
 
+        $statusMap = $this->statusKelompok($raw);
+        $options = [];
+        foreach ($this->daftarKelompok() as $nama) {
+            $status = $statusMap[$nama] ?? null;
+            $options[] = [
+                'nama' => $nama,
+                'status' => $status,
+                'disabled' => in_array($status, ['Di Antrean', 'Sedang Responsi', 'Selesai'], true),
+            ];
+        }
+
         return [
-            'kode_sesi' => $raw['kode_sesi'],
+            'kelompok_options' => $options,
             'queue' => $queue->toArray(),
             'current' => $raw['current'],
             'completed' => $completed->topToBottom(),
@@ -48,30 +88,69 @@ class AntreanModel extends BaseModel
     }
 
     /**
-     * Memasukkan jadwal fiks terurut ke dalam ResponsiQueue (FIFO).
+     * Menambahkan kelompok ke ResponsiQueue (Priority Queue: tanggal & jam terdekat).
      *
-     * @param array<int, array<string, mixed>> $daftarTim
+     * @return array{ok: bool, error: ?string, item: ?array<string, mixed>}
      */
-    public function muatDariJadwalFiks(string $kodeSesi, array $daftarTim): void
+    public function tambah(string $nama, string $tanggal, string $waktuMulai, string $waktuSelesai): array
     {
-        $queue = new ResponsiQueue();
-        foreach ($daftarTim as $tim) {
-            $queue->put($tim);
+        $nama = trim($nama);
+        $tanggal = trim($tanggal);
+        $waktuMulai = trim($waktuMulai);
+        $waktuSelesai = trim($waktuSelesai);
+
+        $errors = $this->validate([
+            'nama' => $nama,
+            'tanggal' => $tanggal,
+            'waktu_mulai' => $waktuMulai,
+            'waktu_selesai' => $waktuSelesai,
+        ]);
+        if ($errors !== []) {
+            return ['ok' => false, 'error' => (string) reset($errors), 'item' => null];
         }
 
-        $this->saveRecord(self::STATE_KEY, [
-            'kode_sesi' => $kodeSesi,
-            'queue' => $queue->toArray(),
-            'current' => null,
-            'completed_stack' => [],
-            'cancelled_stack' => [],
-        ]);
+        $raw = $this->rawState();
+        $statusMap = $this->statusKelompok($raw);
+        $statusSaatIni = $statusMap[$nama] ?? null;
+        if (in_array($statusSaatIni, ['Di Antrean', 'Sedang Responsi', 'Selesai'], true)) {
+            return [
+                'ok' => false,
+                'error' => "{$nama} sudah berstatus {$statusSaatIni}.",
+                'item' => null,
+            ];
+        }
+
+        $bentrok = $this->cariBentrokSlot($raw, $tanggal, $waktuMulai, $waktuSelesai);
+        if ($bentrok !== null) {
+            return [
+                'ok' => false,
+                'error' => "Rentang {$tanggal} ({$waktuMulai} - {$waktuSelesai}) bentrok dengan {$bentrok}.",
+                'item' => null,
+            ];
+        }
+
+        $item = [
+            'nama' => $nama,
+            'tanggal' => $tanggal,
+            'waktu' => "{$waktuMulai} - {$waktuSelesai}",
+            'waktu_mulai' => $waktuMulai,
+            'waktu_selesai' => $waktuSelesai,
+            'ditambahkan_pada' => date('H:i:s'),
+        ];
+
+        $queue = new ResponsiQueue($raw['queue']);
+        $queue->put($item);
+
+        $raw['queue'] = $queue->toArray();
+        $this->saveRecord(self::STATE_KEY, $raw);
+
+        return ['ok' => true, 'error' => null, 'item' => $item];
     }
 
     /**
-     * Dequeue 1 tim terdepan dari ResponsiQueue ke slot Sedang Responsi.
+     * Dequeue 1 kelompok terdepan dari ResponsiQueue ke slot Sedang Responsi.
      *
-     * @return array{ok: bool, error: ?string, team: ?array<string, mixed>}
+     * @return array{ok: bool, error: ?string, item: ?array<string, mixed>}
      */
     public function panggilBerikutnya(): array
     {
@@ -79,8 +158,8 @@ class AntreanModel extends BaseModel
         if ($raw['current'] !== null) {
             return [
                 'ok' => false,
-                'error' => 'Masih ada tim yang sedang responsi. Selesaikan atau batalkan terlebih dahulu.',
-                'team' => null,
+                'error' => 'Masih ada kelompok yang sedang responsi. Selesaikan atau batalkan terlebih dahulu.',
+                'item' => null,
             ];
         }
 
@@ -88,66 +167,66 @@ class AntreanModel extends BaseModel
         if ($queue->isEmpty()) {
             return [
                 'ok' => false,
-                'error' => 'Antrean responsi sudah kosong.',
-                'team' => null,
+                'error' => 'Antrean responsi masih kosong.',
+                'item' => null,
             ];
         }
 
-        /** @var array<string, mixed> $team */
-        $team = $queue->take();
-        $team['dipanggil_pada'] = date('Y-m-d H:i:s');
+        /** @var array<string, mixed> $item */
+        $item = $queue->take();
+        $item['dipanggil_pada'] = date('H:i:s');
 
         $raw['queue'] = $queue->toArray();
-        $raw['current'] = $team;
+        $raw['current'] = $item;
         $this->saveRecord(self::STATE_KEY, $raw);
 
-        return ['ok' => true, 'error' => null, 'team' => $team];
+        return ['ok' => true, 'error' => null, 'item' => $item];
     }
 
     /**
-     * Push tim yang sedang responsi ke CompletedStack (LIFO).
+     * Push kelompok yang sedang responsi ke CompletedStack (LIFO).
      *
-     * @return array{ok: bool, error: ?string, team: ?array<string, mixed>}
+     * @return array{ok: bool, error: ?string, item: ?array<string, mixed>}
      */
-    public function selesaikanSaatIni(?string $catatan = null): array
+    public function selesaikanSaatIni(string $catatan = ''): array
     {
         $raw = $this->rawState();
         if ($raw['current'] === null) {
             return [
                 'ok' => false,
-                'error' => 'Tidak ada tim yang sedang responsi.',
-                'team' => null,
+                'error' => 'Tidak ada kelompok yang sedang responsi.',
+                'item' => null,
             ];
         }
 
-        /** @var array<string, mixed> $team */
-        $team = $raw['current'];
-        $team['selesai_pada'] = date('Y-m-d H:i:s');
-        $team['catatan_hasil'] = trim((string) $catatan);
+        /** @var array<string, mixed> $item */
+        $item = $raw['current'];
+        $item['selesai_pada'] = date('H:i:s');
+        $item['catatan_hasil'] = trim($catatan);
 
         $completed = new ResponsiStack($raw['completed_stack']);
-        $completed->put($team);
+        $completed->put($item);
 
         $raw['current'] = null;
         $raw['completed_stack'] = $completed->toArray();
         $this->saveRecord(self::STATE_KEY, $raw);
 
-        return ['ok' => true, 'error' => null, 'team' => $team];
+        return ['ok' => true, 'error' => null, 'item' => $item];
     }
 
     /**
-     * Push tim yang tidak hadir / bentrok ke CancelledStack (LIFO) beserta alasannya.
+     * Push kelompok yang batal/tidak hadir/bentrok ke CancelledStack (LIFO).
      *
-     * @return array{ok: bool, error: ?string, team: ?array<string, mixed>}
+     * @return array{ok: bool, error: ?string, item: ?array<string, mixed>}
      */
     public function batalkanSaatIni(string $alasan): array
     {
-        $errors = $this->validate(['alasan_batal' => $alasan]);
-        if ($errors !== []) {
+        $alasan = trim($alasan);
+        if ($alasan === '') {
             return [
                 'ok' => false,
-                'error' => $errors['alasan_batal'],
-                'team' => null,
+                'error' => 'Alasan pembatalan wajib diisi.',
+                'item' => null,
             ];
         }
 
@@ -155,24 +234,24 @@ class AntreanModel extends BaseModel
         if ($raw['current'] === null) {
             return [
                 'ok' => false,
-                'error' => 'Tidak ada tim yang sedang responsi.',
-                'team' => null,
+                'error' => 'Tidak ada kelompok yang sedang responsi.',
+                'item' => null,
             ];
         }
 
-        /** @var array<string, mixed> $team */
-        $team = $raw['current'];
-        $team['alasan_batal'] = trim($alasan);
-        $team['dibatalkan_pada'] = date('Y-m-d H:i:s');
+        /** @var array<string, mixed> $item */
+        $item = $raw['current'];
+        $item['alasan_batal'] = $alasan;
+        $item['dibatalkan_pada'] = date('H:i:s');
 
         $cancelled = new ResponsiStack($raw['cancelled_stack']);
-        $cancelled->put($team);
+        $cancelled->put($item);
 
         $raw['current'] = null;
         $raw['cancelled_stack'] = $cancelled->toArray();
         $this->saveRecord(self::STATE_KEY, $raw);
 
-        return ['ok' => true, 'error' => null, 'team' => $team];
+        return ['ok' => true, 'error' => null, 'item' => $item];
     }
 
     public function reset(): void
@@ -180,9 +259,78 @@ class AntreanModel extends BaseModel
         $this->deleteRecord(self::STATE_KEY);
     }
 
+    private function isValidTime(string $time): bool
+    {
+        if (preg_match('/^\d{2}:\d{2}$/', $time) !== 1) {
+            return false;
+        }
+
+        $dt = DateTimeImmutable::createFromFormat('!H:i', $time);
+        return $dt !== false && $dt->format('H:i') === $time;
+    }
+
+    /**
+     * @param array<string, mixed> $raw
+     * @return array<string, string>
+     */
+    private function statusKelompok(array $raw): array
+    {
+        $map = [];
+
+        foreach ($raw['cancelled_stack'] as $item) {
+            if (is_array($item) && !empty($item['nama'])) {
+                $map[(string) $item['nama']] = 'Pernah Batal';
+            }
+        }
+
+        foreach ($raw['queue'] as $item) {
+            if (is_array($item) && !empty($item['nama'])) {
+                $map[(string) $item['nama']] = 'Di Antrean';
+            }
+        }
+
+        if (is_array($raw['current']) && !empty($raw['current']['nama'])) {
+            $map[(string) $raw['current']['nama']] = 'Sedang Responsi';
+        }
+
+        foreach ($raw['completed_stack'] as $item) {
+            if (is_array($item) && !empty($item['nama'])) {
+                $map[(string) $item['nama']] = 'Selesai';
+            }
+        }
+
+        return $map;
+    }
+
+    /**
+     * Cek irisan interval waktu [mulai, selesai) pada tanggal yang sama.
+     *
+     * @param array<string, mixed> $raw
+     */
+    private function cariBentrokSlot(array $raw, string $tanggal, string $mulai, string $selesai): ?string
+    {
+        $aktif = $raw['queue'];
+        if (is_array($raw['current'])) {
+            $aktif[] = $raw['current'];
+        }
+
+        foreach ($aktif as $item) {
+            if (!is_array($item) || ($item['tanggal'] ?? '') !== $tanggal) {
+                continue;
+            }
+
+            $itemMulai = (string) ($item['waktu_mulai'] ?? '');
+            $itemSelesai = (string) ($item['waktu_selesai'] ?? '');
+            if ($itemMulai !== '' && $itemSelesai !== '' && $mulai < $itemSelesai && $itemMulai < $selesai) {
+                return "{$item['nama']} ({$item['waktu']})";
+            }
+        }
+
+        return null;
+    }
+
     /**
      * @return array{
-     *     kode_sesi: string,
      *     queue: array<int, mixed>,
      *     current: ?array<string, mixed>,
      *     completed_stack: array<int, mixed>,
@@ -194,7 +342,6 @@ class AntreanModel extends BaseModel
         $row = $this->find(self::STATE_KEY);
         if (!is_array($row)) {
             return [
-                'kode_sesi' => '',
                 'queue' => [],
                 'current' => null,
                 'completed_stack' => [],
@@ -203,7 +350,6 @@ class AntreanModel extends BaseModel
         }
 
         return [
-            'kode_sesi' => (string) ($row['kode_sesi'] ?? ''),
             'queue' => is_array($row['queue'] ?? null) ? $row['queue'] : [],
             'current' => is_array($row['current'] ?? null) ? $row['current'] : null,
             'completed_stack' => is_array($row['completed_stack'] ?? null) ? $row['completed_stack'] : [],

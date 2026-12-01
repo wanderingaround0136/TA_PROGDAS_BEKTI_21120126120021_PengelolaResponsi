@@ -6,13 +6,6 @@ namespace Core;
 
 abstract class BaseModel
 {
-    protected string $storageDir;
-
-    public function __construct(?string $storageDir = null)
-    {
-        $this->storageDir = $storageDir ?? dirname(__DIR__) . '/storage';
-    }
-
     abstract public function tableName(): string;
 
     /**
@@ -23,31 +16,14 @@ abstract class BaseModel
      */
     abstract public function validate(array $data): array;
 
-    protected function storagePath(): string
-    {
-        return rtrim($this->storageDir, DIRECTORY_SEPARATOR)
-            . DIRECTORY_SEPARATOR
-            . $this->tableName()
-            . '.json';
-    }
-
     /**
      * @return array<int|string, array<string, mixed>>
      */
     public function all(): array
     {
-        $path = $this->storagePath();
-        if (!is_file($path)) {
-            return [];
-        }
-
-        $content = file_get_contents($path);
-        if ($content === false || trim($content) === '') {
-            return [];
-        }
-
-        $decoded = json_decode($content, true);
-        return is_array($decoded) ? $decoded : [];
+        $this->ensureSessionStore();
+        $rows = $_SESSION['_store'][$this->tableName()] ?? [];
+        return is_array($rows) ? $rows : [];
     }
 
     /**
@@ -81,15 +57,17 @@ abstract class BaseModel
      */
     protected function saveAll(array $rows): void
     {
-        $dir = dirname($this->storagePath());
-        if (!is_dir($dir)) {
-            mkdir($dir, 0775, true);
-        }
+        $this->ensureSessionStore();
+        $_SESSION['_store'][$this->tableName()] = $rows;
+    }
 
-        file_put_contents(
-            $this->storagePath(),
-            json_encode($rows, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) . PHP_EOL,
-            LOCK_EX
-        );
+    private function ensureSessionStore(): void
+    {
+        if (!isset($_SESSION) || !is_array($_SESSION)) {
+            $_SESSION = [];
+        }
+        if (!isset($_SESSION['_store']) || !is_array($_SESSION['_store'])) {
+            $_SESSION['_store'] = [];
+        }
     }
 }
