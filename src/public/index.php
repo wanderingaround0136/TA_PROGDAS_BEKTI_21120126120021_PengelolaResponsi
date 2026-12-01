@@ -24,6 +24,10 @@ if (session_status() === PHP_SESSION_NONE) {
 $router = new Router();
 
 $router->get('/', [AntreanController::class, 'index']);
+$router->get('/rescheduele', [AntreanController::class, 'rescheduele']);
+$router->post('/rescheduele', [AntreanController::class, 'rescheduelePost']);
+$router->get('/reschedule', [AntreanController::class, 'rescheduele']);
+$router->post('/reschedule', [AntreanController::class, 'rescheduelePost']);
 $router->post('/tambah', [AntreanController::class, 'tambah']);
 $router->post('/next', [AntreanController::class, 'next']);
 $router->post('/selesai', [AntreanController::class, 'selesai']);

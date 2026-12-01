@@ -21,6 +21,7 @@ class AntreanController extends BaseController
         $this->view('antrean/index', [
             'title' => 'Antrean Responsi Praktikum',
             'state' => $this->antreanModel->getState(),
+            'rescheduleTarget' => null,
         ]);
     }
 
@@ -96,6 +97,46 @@ class AntreanController extends BaseController
         $this->verifyCsrfOrRedirect('/');
         $this->antreanModel->reset();
         $this->flash('success', 'Seluruh antrean dan iterasi kelompok berhasil direset.');
+        $this->redirect('/');
+    }
+
+    public function rescheduele(): void
+    {
+        $nama = trim((string) $this->queryInput('name', $this->queryInput('nama', '')));
+        $target = $this->antreanModel->findCancelled($nama);
+
+        if ($target === null) {
+            $this->flash('error', 'Kelompok tidak ditemukan pada daftar Cancelled.');
+            $this->redirect('/');
+        }
+
+        $this->view('antrean/index', [
+            'title' => 'Reschedule ' . (string) ($target['nama'] ?? ''),
+            'state' => $this->antreanModel->getState(),
+            'rescheduleTarget' => $target,
+        ]);
+    }
+
+    public function rescheduelePost(): void
+    {
+        $this->verifyCsrfOrRedirect('/');
+
+        $nama = trim((string) $this->postInput('nama', ''));
+        $res = $this->antreanModel->reschedule(
+            $nama,
+            (string) $this->postInput('tanggal', ''),
+            (string) $this->postInput('waktu_mulai', ''),
+            (string) $this->postInput('waktu_selesai', '')
+        );
+
+        if (!$res['ok']) {
+            $this->flash('error', (string) $res['error']);
+            $this->redirect('/rescheduele?name=' . urlencode($nama));
+        }
+
+        $tgl = (string) ($res['item']['tanggal'] ?? '');
+        $waktu = (string) ($res['item']['waktu'] ?? '');
+        $this->flash('success', "{$nama} berhasil di-reschedule ke {$tgl} · {$waktu}.");
         $this->redirect('/');
     }
 }

@@ -250,6 +250,7 @@ main {
     font-weight: 600;
     cursor: pointer;
     line-height: 1.25;
+    text-decoration: none;
 }
 
 .btn:hover {
@@ -269,6 +270,12 @@ main {
 .btn-danger {
     background: var(--danger);
     color: #ffffff;
+}
+
+.btn-secondary {
+    background: var(--surface-soft);
+    color: var(--text);
+    border-color: var(--border);
 }
 
 .btn-sm {

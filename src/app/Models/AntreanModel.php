@@ -138,6 +138,10 @@ class AntreanModel extends BaseModel
             'ditambahkan_pada' => date('H:i:s'),
         ];
 
+        if ($statusSaatIni === 'Pernah Batal') {
+            $raw['cancelled_stack'] = $this->hapusDariCancelledStack($raw['cancelled_stack'], $nama);
+        }
+
         $queue = new ResponsiQueue($raw['queue']);
         $queue->put($item);
 
@@ -145,6 +149,45 @@ class AntreanModel extends BaseModel
         $this->saveRecord(self::STATE_KEY, $raw);
 
         return ['ok' => true, 'error' => null, 'item' => $item];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    public function findCancelled(string $nama): ?array
+    {
+        $nama = trim($nama);
+        if ($nama === '') {
+            return null;
+        }
+
+        $raw = $this->rawState();
+        foreach ($raw['cancelled_stack'] as $item) {
+            if (is_array($item) && ($item['nama'] ?? '') === $nama) {
+                return $item;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Memindahkan kelompok dari CancelledStack kembali ke ResponsiQueue dengan jadwal baru.
+     *
+     * @return array{ok: bool, error: ?string, item: ?array<string, mixed>}
+     */
+    public function reschedule(string $nama, string $tanggal, string $waktuMulai, string $waktuSelesai): array
+    {
+        $nama = trim($nama);
+        if ($this->findCancelled($nama) === null) {
+            return [
+                'ok' => false,
+                'error' => "{$nama} tidak ditemukan di daftar Cancelled.",
+                'item' => null,
+            ];
+        }
+
+        return $this->tambah($nama, $tanggal, $waktuMulai, $waktuSelesai);
     }
 
     /**
@@ -257,6 +300,32 @@ class AntreanModel extends BaseModel
     public function reset(): void
     {
         $this->deleteRecord(self::STATE_KEY);
+    }
+
+    /**
+     * Menghapus item tertentu dari CancelledStack sambil menjaga urutan LIFO elemen lain.
+     *
+     * @param array<int, mixed> $items
+     * @return array<int, mixed>
+     */
+    private function hapusDariCancelledStack(array $items, string $nama): array
+    {
+        $stack = new ResponsiStack($items);
+        $temp = new ResponsiStack();
+
+        while (!$stack->isEmpty()) {
+            $item = $stack->take();
+            if (is_array($item) && ($item['nama'] ?? '') === $nama) {
+                continue;
+            }
+            $temp->put($item);
+        }
+
+        while (!$temp->isEmpty()) {
+            $stack->put($temp->take());
+        }
+
+        return $stack->toArray();
     }
 
     private function isValidTime(string $time): bool
