@@ -9,39 +9,64 @@ $cancelled = $state['cancelled'] ?? [];
 
 <section class="card">
     <div class="session-strip">
-        <div>
-            <h1 style="margin: 0; font-size: 1.2rem;">Tambah Jadwal ke Antrean</h1>
-            <p class="muted" style="margin: 2px 0 0;">
-                Pilih kelompok &amp; tanggal. Antrean otomatis diurutkan berdasarkan <strong>tanggal terdekat</strong> (Priority Queue).
-            </p>
-        </div>
+        <?php if (!empty($rescheduleTarget)): ?>
+            <div>
+                <h1 style="margin: 0; font-size: 1.2rem;">Reschedule <?= $esc($rescheduleTarget['nama'] ?? '') ?></h1>
+                <p class="muted" style="margin: 2px 0 0;">
+                    Pilih tanggal &amp; jam baru (format <code>xx:xx</code>) untuk memindahkan dari <strong>Cancelled</strong> ke <strong>Antrian Responsi</strong>.
+                </p>
+            </div>
 
-        <div class="inline-actions">
-            <form method="POST" action="/tambah" class="inline-actions" style="margin: 0;">
-                <input type="hidden" name="_csrf" value="<?= $esc($csrfToken) ?>">
-                <select name="nama" required style="width: auto; min-width: 190px;">
-                    <option value="">-- Pilih Kelompok --</option>
-                    <?php foreach ($kelompokOptions as $opt): ?>
-                        <?php
-                        $nama = (string) ($opt['nama'] ?? '');
-                        $status = $opt['status'] ?? null;
-                        $disabled = !empty($opt['disabled']);
-                        $label = $status !== null ? "{$nama} ({$status})" : $nama;
-                        ?>
-                        <option value="<?= $esc($nama) ?>" <?= $disabled ? 'disabled' : '' ?>>
-                            <?= $esc($label) ?>
-                        </option>
-                    <?php endforeach; ?>
-                </select>
-                <input type="date" name="tanggal" value="<?= $esc(date('Y-m-d')) ?>" required style="width: auto;">
-                <button type="submit" class="btn btn-primary">+ Tambah ke Antrean</button>
-            </form>
+            <div class="inline-actions">
+                <form method="POST" action="/rescheduele" class="inline-actions" style="margin: 0;">
+                    <input type="hidden" name="_csrf" value="<?= $esc($csrfToken) ?>">
+                    <input type="hidden" name="nama" value="<?= $esc($rescheduleTarget['nama'] ?? '') ?>">
+                    <input type="date" name="tanggal" value="<?= $esc($rescheduleTarget['tanggal'] ?? date('Y-m-d')) ?>" required style="width: auto;">
+                    <input type="text" name="waktu_mulai" value="<?= $esc($rescheduleTarget['waktu_mulai'] ?? '') ?>" placeholder="08:00" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" maxlength="5" title="Format HH:MM, contoh 08:00" required style="width: 78px; text-align: center;">
+                    <span class="muted">-</span>
+                    <input type="text" name="waktu_selesai" value="<?= $esc($rescheduleTarget['waktu_selesai'] ?? '') ?>" placeholder="08:45" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" maxlength="5" title="Format HH:MM, contoh 08:45" required style="width: 78px; text-align: center;">
+                    <button type="submit" class="btn btn-primary">Simpan Reschedule</button>
+                    <a href="/" class="btn btn-secondary btn-sm">Batal</a>
+                </form>
+            </div>
+        <?php else: ?>
+            <div>
+                <h1 style="margin: 0; font-size: 1.2rem;">Tambah Jadwal ke Antrean</h1>
+                <p class="muted" style="margin: 2px 0 0;">
+                    Pilih kelompok, tanggal, &amp; jam mulai–selesai (format <code>xx:xx</code>). Diurutkan otomatis berdasarkan <strong>jadwal terdekat</strong>.
+                </p>
+            </div>
 
-            <form method="POST" action="/reset" style="margin: 0;" onsubmit="return confirm('Reset seluruh antrean dan stack saat ini?');">
-                <input type="hidden" name="_csrf" value="<?= $esc($csrfToken) ?>">
-                <button type="submit" class="btn btn-danger btn-sm">Reset</button>
-            </form>
-        </div>
+            <div class="inline-actions">
+                <form method="POST" action="/tambah" class="inline-actions" style="margin: 0;">
+                    <input type="hidden" name="_csrf" value="<?= $esc($csrfToken) ?>">
+                    <select name="nama" required style="width: auto; min-width: 185px;">
+                        <option value="">-- Pilih Kelompok --</option>
+                        <?php foreach ($kelompokOptions as $opt): ?>
+                            <?php
+                            $nama = (string) ($opt['nama'] ?? '');
+                            $status = $opt['status'] ?? null;
+                            $disabled = !empty($opt['disabled']);
+                            $label = $status !== null ? "{$nama} ({$status})" : $nama;
+                            ?>
+                            <option value="<?= $esc($nama) ?>" <?= $disabled ? 'disabled' : '' ?>>
+                                <?= $esc($label) ?>
+                            </option>
+                        <?php endforeach; ?>
+                    </select>
+                    <input type="date" name="tanggal" value="<?= $esc(date('Y-m-d')) ?>" required style="width: auto;">
+                    <input type="text" name="waktu_mulai" placeholder="08:00" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" maxlength="5" title="Format HH:MM, contoh 08:00" required style="width: 78px; text-align: center;">
+                    <span class="muted">-</span>
+                    <input type="text" name="waktu_selesai" placeholder="08:45" pattern="([01][0-9]|2[0-3]):[0-5][0-9]" maxlength="5" title="Format HH:MM, contoh 08:45" required style="width: 78px; text-align: center;">
+                    <button type="submit" class="btn btn-primary">+ Tambah ke Antrean</button>
+                </form>
+
+                <form method="POST" action="/reset" style="margin: 0;" onsubmit="return confirm('Reset seluruh antrean dan stack saat ini?');">
+                    <input type="hidden" name="_csrf" value="<?= $esc($csrfToken) ?>">
+                    <button type="submit" class="btn btn-danger btn-sm">Reset</button>
+                </form>
+            </div>
+        <?php endif; ?>
     </div>
 </section>
 
@@ -61,7 +86,9 @@ $cancelled = $state['cancelled'] ?? [];
     <?php if ($current): ?>
         <div class="item-title" style="font-size: 1.05rem;">
             <span><?= $esc($current['nama']) ?></span>
-            <span class="badge badge-queued">Tanggal: <?= $esc($current['tanggal'] ?? '-') ?></span>
+            <span class="badge badge-queued">
+                <?= $esc($current['tanggal'] ?? '-') ?> &middot; <?= $esc($current['waktu'] ?? '-') ?>
+            </span>
         </div>
         <div class="item-meta">Dipanggil pukul <?= $esc($current['dipanggil_pada'] ?? '-') ?></div>
 
@@ -86,7 +113,7 @@ $cancelled = $state['cancelled'] ?? [];
 <section class="kanban-board" aria-label="Papan Kanban Antrean Responsi">
     <div class="kanban-col kanban-done">
         <div class="kanban-col-head">
-            <h3>CompletedStack (LIFO)</h3>
+            <h3>Completed</h3>
             <span class="badge badge-completed"><?= count($completed) ?></span>
         </div>
         <?php if ($completed === []): ?>
@@ -101,7 +128,7 @@ $cancelled = $state['cancelled'] ?? [];
                                 <span class="badge badge-completed">TOP</span>
                             <?php endif; ?>
                         </div>
-                        <div class="item-meta">Jadwal: <?= $esc($item['tanggal'] ?? '-') ?></div>
+                        <div class="item-meta">Jadwal: <?= $esc($item['tanggal'] ?? '-') ?> &middot; <?= $esc($item['waktu'] ?? '-') ?></div>
                         <?php if (!empty($item['catatan_hasil'])): ?>
                             <div class="item-meta">Catatan: <?= $esc($item['catatan_hasil']) ?></div>
                         <?php endif; ?>
@@ -114,7 +141,7 @@ $cancelled = $state['cancelled'] ?? [];
 
     <div class="kanban-col kanban-queue">
         <div class="kanban-col-head">
-            <h3>ResponsiQueue (Priority)</h3>
+            <h3>Antrian Responsi</h3>
             <span class="badge badge-queued"><?= count($queue) ?></span>
         </div>
         <?php if ($queue === []): ?>
@@ -129,7 +156,7 @@ $cancelled = $state['cancelled'] ?? [];
                                 <?= $idx === 0 ? 'FRONT #1' : '#' . ($idx + 1) ?>
                             </span>
                         </div>
-                        <div class="item-meta">Jadwal: <?= $esc($item['tanggal'] ?? '-') ?></div>
+                        <div class="item-meta">Jadwal: <?= $esc($item['tanggal'] ?? '-') ?> &middot; <?= $esc($item['waktu'] ?? '-') ?></div>
                     </li>
                 <?php endforeach; ?>
             </ul>
@@ -138,7 +165,7 @@ $cancelled = $state['cancelled'] ?? [];
 
     <div class="kanban-col kanban-cancel">
         <div class="kanban-col-head">
-            <h3>CancelledStack (LIFO)</h3>
+            <h3>Cancelled</h3>
             <span class="badge badge-cancelled"><?= count($cancelled) ?></span>
         </div>
         <?php if ($cancelled === []): ?>
@@ -153,7 +180,7 @@ $cancelled = $state['cancelled'] ?? [];
                                 <span class="badge badge-cancelled">TOP</span>
                             <?php endif; ?>
                         </div>
-                        <div class="item-meta">Jadwal: <?= $esc($item['tanggal'] ?? '-') ?></div>
+                        <div class="item-meta">Jadwal: <?= $esc($item['tanggal'] ?? '-') ?> &middot; <?= $esc($item['waktu'] ?? '-') ?></div>
                         <div class="item-meta">Alasan: <?= $esc($item['alasan_batal'] ?? '-') ?></div>
                         <div class="item-meta">Dibatalkan: <?= $esc($item['dibatalkan_pada'] ?? '-') ?></div>
                     </li>
